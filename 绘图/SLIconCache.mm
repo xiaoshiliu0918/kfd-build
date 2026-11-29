@@ -107,17 +107,54 @@ static id 读本地图标(NSString* 子目录, NSString* 名字) {
     return SLIconCache共用实例;
 }
 
+// 后台把 icons/ 下所有图预先解码成纹理，整批合并进纹理表。
+// 绘制线程只做字典读，不会再在帧里同步解码，避免"敌方头像一出现就卡一下"。
++ (void)预载全部图标 {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            @autoreleasepool {
+                NSBundle* 包 = [NSBundle mainBundle];
+                NSMutableDictionary* 新表 = [NSMutableDictionary dictionary];
+                NSArray* 目录s = @[@"icons/hero", @"icons/summoner"];
+                for (NSString* 子目录 in 目录s) {
+                    BOOL 是英雄 = [子目录 hasSuffix:@"hero"];
+                    for (NSString* 路径 in [包 pathsForResourcesOfType:@"png" inDirectory:子目录]) {
+                        NSString* 名 = [[路径 lastPathComponent] stringByDeletingPathExtension];
+                        if (!名.length) continue;
+                        NSString* 键 = [NSString stringWithFormat:@"%@%@", 是英雄 ? @"h" : @"s", 名];
+                        NSData* 数据 = [NSData dataWithContentsOfFile:路径];
+                        if (!数据) continue;
+                        id 纹理 = 建纹理(数据);
+                        if (纹理) 新表[键] = 纹理;
+                    }
+                }
+                NSMutableDictionary* 表 = [SLIconCache 共用].纹理表;
+                @synchronized (表) {
+                    [表 addEntriesFromDictionary:新表];
+                }
+                NSLog(@"[SLIconCache] 预载完成：%lu 个图标", (unsigned long)新表.count);
+            }
+        });
+    });
+}
+
 // 保留旧接口签名（调用方不变），URL 参数直接忽略：只按 key 在本地找。
 // key 形如 "h105"（英雄 105）、"s80107"（召唤师 80107）。
 - (id)纹理:(NSString*)键 URL:(NSString*)URL {
     (void)URL;
     if (!键.length) return nil;
 
-    id 已有 = self.纹理表[键];
-    if (已有) return 已有;
+    // 纹理表会被后台预载线程写入，读也要加锁（NSMutableDictionary 不是线程安全的）
+    @synchronized (self.纹理表) {
+        id 已有 = self.纹理表[键];
+        if (已有) return 已有;
+    }
 
     // 本地也没有 → 记一次缺失，之后同 key 不再重复查磁盘
-    if (self.失败次数[键]) return nil;
+    @synchronized (self.失败次数) {
+        if (self.失败次数[键]) return nil;
+    }
 
     NSString* 子目录 = nil;
     NSString* 名字 = nil;

@@ -15,6 +15,7 @@
 #include "DrawView.hpp"
 #import "过直播窗口.h"
 #import "SLBall.h"
+#import "SLIconCache.h"
 //#include "ShowClient.h"
 
 // 日志输出到主页日志框
@@ -182,6 +183,11 @@ static unsigned 上次HUDContextId = 0;
         self.BBZMenu.rootViewController = [SLBall share];
         [[SLBall share] syncWithOrientedView:_MetalView];
         KernelLogLine("HUD: 悬浮球已挂载到菜单窗口");
+
+        // 英雄/召唤师图标预热：后台把 152 张图预先解码成 MTLTexture。
+        // 不做这步的话，第一次遇到没见过的英雄要在绘制帧里同步解码 + 上传，
+        // 团战同时冒出几个新英雄就会明显卡一下（"小地图头像很卡"）。
+        [SLIconCache 预载全部图标];
         
         IMGUI_CHECKVERSION(); // 检查 BBZGUI 版本
         BBZGUI::CreateContext(); // 创建 BBZGUI 上下文

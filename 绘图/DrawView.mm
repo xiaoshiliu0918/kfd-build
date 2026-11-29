@@ -121,6 +121,8 @@ static bool cfg_status = false;            // 左下角状态浮层开关（默�
 // 泉水在原生小图上距边约 12%，故全幅 ≈ 150000（= 王者 12000 单位 × 12.5mm）。
 // 不写死，改为可运行时调：读 Documents/tune.txt 的 mapSpan=xxx，改完 2 秒内生效，不用重编。
 static float cfg_mapSpan = 120000.0f;   // 世界直径(毫米)；峡谷约 120m，泉水 ±55m 落在角落
+static float cfg_monster_scale = 1.0f;  // 野怪坐标单位校正（tune.txt: monster_scale=，默认 1.0）
+static int   野怪日志配额 = 0;            // 每 5 秒最多打 6 条野怪原始坐标，供定位单位问题
 static bool  调参定地图 = false;   // tune.txt 里给了 mapX/mapY/mapSize → 关掉自适配，别覆盖手工值
 static int   cfg_flip = 0;                 // 0=按我方阵营自动；1=强制不翻转；-1=强制翻转
 // 翻转只在「第一次拿到我方阵营样本」时标定一次，之后锁死。
@@ -630,6 +632,9 @@ static void 解析调参流(FILE* f) {
             if (v >= 0.0f && v <= 2000.0f) { cfg_mapY = v; 调参定地图 = true; }
         } else if (!strncmp(k, "mapSize", 7)) {
             if (v >= 20.0f && v <= 999.0f) { cfg_mapSize = v; 调参定地图 = true; }
+        } else if (!strncmp(k, "monster_scale", 13)) {
+            // 野怪坐标单位与英雄不一致时现场校正：0.1 / 10 / 1 这三个值最常用
+            if (v >= 0.001f && v <= 1000.0f) cfg_monster_scale = v;
         } else if (!strncmp(k, "coord_max", 9)) {
             if (v >= 20000.0f && v <= 300000.0f) cfg_coord_max = (int)v;
         } else if (!strncmp(k, "camp_strict", 11)) {
@@ -3214,8 +3219,9 @@ void Draw::StartBooks() {
 
         // 屏内：射线点 + 方框 + 血条 + 头像 + 文字
         if (cfg_line && 屏内) {
-            画线(0xFF00FFFF, 屏.x * 0.5f, 屏.y * 0.5f, sx, sy - 6.0f * 缩放, 2.0f * 缩放);
-            画实心圆(0xFF0000FF, sx, sy - 6.0f * 缩放, 4.0f * 缩放);
+            // 射线宽度 2 → 1（3x 屏上 6px → 3px），端点圆点同步缩一号，不然又粗又抢视线
+            画线(0xFF00FFFF, 屏.x * 0.5f, 屏.y * 0.5f, sx, sy - 6.0f * 缩放, 1.0f * 缩放);
+            画实心圆(0xFF0000FF, sx, sy - 6.0f * 缩放, 3.0f * 缩放);
         }
 
         if (屏内 && sx >= -100.0f * 缩放 && sy >= -200.0f * 缩放
@@ -3319,12 +3325,25 @@ void Draw::StartBooks() {
         野怪计 = 读野怪(模块基址, 野怪, 20);
         for (int m = 0; m < 野怪计; ++m) {
             float mx = 0.0f, my = 0.0f;
-            野怪小图坐标(野怪[m].x, 野怪[m].z, 地图, &mx, &my);
+            // 野怪坐标若与英雄不同单位，会用 monster_scale 校正（tune.txt 现场调，默认 1.0）
+            int 怪X = (int)lroundf((float)野怪[m].x * cfg_monster_scale);
+            int 怪Z = (int)lroundf((float)野怪[m].z * cfg_monster_scale);
+            野怪小图坐标(怪X, 怪Z, 地图, &mx, &my);
             // ★ 删掉「算出框外就镜像到对面半图」那一手。
             //   小图坐标() 里已经按全局翻转换算过一次，这里再镜像等于翻两次，
             //   野怪会凭空出现在对面半图、同一个野怪两个位置，看着就是"野怪乱跑"。
-            //   样本 ToMiniMap 也没有镜像逻辑，出框就是没在图上，直接不画。
-            if (!点在小地图(地图, mx, my)) { 野怪越界++; continue; }
+            // ★ 另外原来的 点在小地图() 允许 ±1 整张图的边距（x 方向 3 倍宽），
+            //   坐标读错的怪会被画到地图外面甚至别的位置 —— 现在严格限制在框内。
+            if (mx < 地图.x || mx > 地图.x + 地图.w
+                || my < 地图.y || my > 地图.y + 地图.w) {
+                野怪越界++;
+                continue;
+            }
+            if (野怪日志配额 > 0) {
+                野怪日志配额--;
+                日志("野怪%d 世界(%d,%d)→校正(%d,%d) 小图(%.0f,%.0f) cd=%d 刷新=%d",
+                     m, 野怪[m].x, 野怪[m].z, 怪X, 怪Z, mx, my, 野怪[m].cd, 野怪[m].刷新);
+            }
             mx *= 缩放;
             my *= 缩放;
             if (野怪[m].cd < 野怪[m].刷新) {
@@ -3364,6 +3383,7 @@ void Draw::StartBooks() {
     double 统计时刻 = CACurrentMediaTime();
     if (统计时刻 - 上次对局统计 > 5.0) {
         上次对局统计 = 统计时刻;
+        野怪日志配额 = 6;   // 每 5 秒最多打 6 条野怪原始坐标，便于定位单位/偏移问题
         float fps = BBZGUI::GetIO().DeltaTime > 0.0f ? 1.0f / BBZGUI::GetIO().DeltaTime : 0.0f;
         日志("n=%d 扫=%d 敌=%d 屏=%d 野=%d(越界%d) 阵[-1:%d 0:%d 1:%d 2:%d 3:%d] 血样%d/%d 源=%s 英雄=%d 我=%d 严=%d 翻=%.0f 读=%d 限=%d 任务=%d fps=%.0f",
              数量, 扫描数, 有坐标实体, 屏内实体, 野怪计, 野怪越界,
