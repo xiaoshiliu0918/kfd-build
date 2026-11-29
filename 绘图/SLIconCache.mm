@@ -1,13 +1,10 @@
 //
-//  SLIconCache.mm - 英雄/召唤师图标缓存实现（S45 新增类）
+//  SLIconCache.mm - 英雄/召唤师图标缓存（改为纯本地，随包打包）
 //
-//  还原自二进制：
-//    +[SLIconCache 共用]           0x10007F47C
-//    -[SLIconCache 纹理:URL:]      0x10007F6C0
-//    -[SLIconCache 英雄:]          0x100080A60
-//    -[SLIconCache 召唤师:]        0x100080BE8
-//    建纹理(NSData*)               0x10008046C
-//    召唤师图标ID重映射             0x100080D64
+//  原来是按需从 game.gtimg.cn 现拉（heroimg / summonero），
+//  首帧没有网络权限就整片空白，还会弹「无限局域网」授权。
+//  现在图标全部在 App 内 icons/hero/<id>.png 与 icons/summoner/<id>.png，
+//  纯本地解码，一个网络请求都不发。
 //
 
 #import "SLIconCache.h"
@@ -15,7 +12,7 @@
 
 static SLIconCache* SLIconCache共用实例 = nil;
 
-// 召唤师图标 ID 重映射（老 ID → 新图 URL ID）
+// 召唤师图标 ID 重映射（老 ID → 新图 ID）
 static unsigned 召唤师ID重映射(unsigned id) {
     switch (id) {
         case 80106: return 80107;
@@ -81,6 +78,21 @@ static id 建纹理(NSData* 数据) {
     return 纹理;
 }
 
+// 从主 bundle 的 icons/<子目录>/<名字>.png 读一张纹理。
+// 注意：CDN 上很多图其实是 PNG 但挂在 .jpg 路径下，所以我们统一存成 .png，
+// UIImage 只按内容解码，不看扩展名。
+static id 读本地图标(NSString* 子目录, NSString* 名字) {
+    if (!子目录.length || !名字.length) return nil;
+    NSBundle* 包 = [NSBundle mainBundle];
+    NSString* 目录 = [@"icons" stringByAppendingPathComponent:子目录];
+    NSString* 路径 = [包 pathForResource:名字 ofType:@"png" inDirectory:目录];
+    if (!路径) 路径 = [包 pathForResource:名字 ofType:nil inDirectory:目录];
+    if (!路径) return nil;
+    NSData* 数据 = [NSData dataWithContentsOfFile:路径];
+    if (!数据) return nil;
+    return 建纹理(数据);
+}
+
 @implementation SLIconCache
 
 + (instancetype)共用 {
@@ -95,94 +107,51 @@ static id 建纹理(NSData* 数据) {
     return SLIconCache共用实例;
 }
 
+// 保留旧接口签名（调用方不变），URL 参数直接忽略：只按 key 在本地找。
+// key 形如 "h105"（英雄 105）、"s80107"（召唤师 80107）。
 - (id)纹理:(NSString*)键 URL:(NSString*)URL {
-    // 已有缓存直接返回
+    (void)URL;
+    if (!键.length) return nil;
+
     id 已有 = self.纹理表[键];
     if (已有) return 已有;
 
-    double now = CACurrentMediaTime();
-    NSNumber* 等到 = self.下次试[键];
-    if (等到 && now < [等到 doubleValue]) return nil;
+    // 本地也没有 → 记一次缺失，之后同 key 不再重复查磁盘
+    if (self.失败次数[键]) return nil;
 
-    // 正在下载中 → 返回空（同帧/同局只发一次请求）
-    __block BOOL 冲突 = NO;
-    id 下载集合 = self.下载中;
-    objc_sync_enter(下载集合);
-    if ([self.下载中 containsObject:键]) {
-        冲突 = YES;
+    NSString* 子目录 = nil;
+    NSString* 名字 = nil;
+    if ([键 hasPrefix:@"h"]) {
+        子目录 = @"hero";
+        名字 = [键 substringFromIndex:1];
+    } else if ([键 hasPrefix:@"s"]) {
+        子目录 = @"summoner";
+        名字 = [键 substringFromIndex:1];
+    }
+    if (!子目录 || !名字.length) return nil;
+
+    id 纹理 = 读本地图标(子目录, 名字);
+    if (纹理) {
+        @synchronized (self.纹理表) {
+            self.纹理表[键] = 纹理;
+        }
     } else {
-        [self.下载中 addObject:键];
+        @synchronized (self.失败次数) {
+            self.失败次数[键] = @1;
+        }
     }
-    objc_sync_exit(下载集合);
-    if (冲突) return nil;
-
-    NSURL* 地址 = [NSURL URLWithString:URL];
-    if (!地址) {
-        objc_sync_enter(下载集合);
-        [self.下载中 removeObject:键];
-        objc_sync_exit(下载集合);
-        return nil;
-    }
-
-    __weak SLIconCache* 弱self = self;
-    NSString* 键副本 = [键 copy];
-    NSURLSession* 会话 = [NSURLSession sharedSession];
-    NSURLSessionDataTask* 任务 = [会话 dataTaskWithURL:地址
-        completionHandler:^(NSData* 数据, NSURLResponse* 响应, NSError* 错误) {
-            (void)响应; (void)错误;
-            SLIconCache* 强self = 弱self;
-            if (!强self) return;
-            // 结束下载标记
-            id 下载集合 = 强self.下载中;
-            objc_sync_enter(下载集合);
-            [强self.下载中 removeObject:键副本];
-            objc_sync_exit(下载集合);
-
-            id 纹理 = 建纹理(数据);
-            if (纹理) {
-                // 成功：入表，清失败记录
-                id 表 = 强self.纹理表;
-                objc_sync_enter(表);
-                强self.纹理表[键副本] = 纹理;
-                [强self.失败次数 removeObjectForKey:键副本];
-                [强self.下次试 removeObjectForKey:键副本];
-                objc_sync_exit(表);
-            } else {
-                // 失败：计数 + 退避（≤3 次 2n 秒，4~8 次 10 秒，>8 次 60 秒）
-                id 表 = 强self.纹理表;
-                objc_sync_enter(表);
-                NSInteger 次数 = [强self.失败次数[键副本] integerValue] + 1;
-                强self.失败次数[键副本] = @(次数);
-                NSTimeInterval 退避;
-                if (次数 > 3)
-                    退避 = 次数 <= 8 ? 10.0 : 60.0;
-                else
-                    退避 = 2.0 * (double)次数;
-                强self.下次试[键副本] = @(CACurrentMediaTime() + 退避);
-                objc_sync_exit(表);
-            }
-        }];
-    [任务 resume];
-    return nil;
+    return 纹理;
 }
 
 - (id)英雄:(int)英雄ID {
     if (英雄ID <= 0) return nil;
-    NSString* 键 = [NSString stringWithFormat:@"h%d", 英雄ID];
-    NSString* URL = [NSString stringWithFormat:
-        @"https://game.gtimg.cn/images/yxzj/img201606/heroimg/%d/%d.jpg",
-        英雄ID, 英雄ID];
-    return [self 纹理:键 URL:URL];
+    return [self 纹理:[NSString stringWithFormat:@"h%d", 英雄ID] URL:nil];
 }
 
 - (id)召唤师:(int)召唤ID {
     if (召唤ID <= 0) return nil;
     unsigned 映射后 = 召唤师ID重映射((unsigned)召唤ID);
-    NSString* 键 = [NSString stringWithFormat:@"s%d", 映射后];
-    NSString* URL = [NSString stringWithFormat:
-        @"https://game.gtimg.cn/images/yxzj/img201606/summonero/%d.png",
-        映射后];
-    return [self 纹理:键 URL:URL];
+    return [self 纹理:[NSString stringWithFormat:@"s%u", 映射后] URL:nil];
 }
 
 @end

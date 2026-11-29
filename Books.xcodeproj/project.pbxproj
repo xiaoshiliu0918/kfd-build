@@ -50,6 +50,7 @@
 		0EC87C207E207D17834238D7 /* exploit/exploit.m in Sources */ = {isa = PBXBuildFile; fileRef = 5BF688D50685E9DFC3D0724F /* exploit/exploit.m */; };
 		0F177A7F2F586AAC005AB832 /* 过直播窗口.mm in Sources */ = {isa = PBXBuildFile; fileRef = 0F177A7E2F586AAC005AB832 /* 过直播窗口.mm */; };
 		0FE5D65C2F504E1000FD4AFC /* 阿里巴巴惠普体.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0FE5D65A2F504E1000FD4AFC /* 阿里巴巴惠普体.ttf */; };
+		A1C0DE022F6000000000BEEF /* icons in Resources */ = {isa = PBXBuildFile; fileRef = A1C0DE012F6000000000BEEF /* icons */; };
 		0FE5D6A32F50890D00FD4AFC /* IOSurface.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0FE5D6A22F50890D00FD4AFC /* IOSurface.framework */; };
 		0FE5D6A52F50892300FD4AFC /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0FE5D6A42F50892300FD4AFC /* Foundation.framework */; };
 		0FE5D6A92F508CAC00FD4AFC /* SwiftCompatStubs.s in Sources */ = {isa = PBXBuildFile; fileRef = 0FE5D6A82F508CAC00FD4AFC /* SwiftCompatStubs.s */; };
@@ -277,6 +278,7 @@
 		0F43B7702B60D397003A435D /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = ../Resources/es.lproj/Localizable.strings; sourceTree = "<group>"; };
 		0F43B7712B60D397003A435D /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = ../Resources/es.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		0FE5D65A2F504E1000FD4AFC /* 阿里巴巴惠普体.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "阿里巴巴惠普体.ttf"; sourceTree = "<group>"; };
+		A1C0DE012F6000000000BEEF /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/icons; sourceTree = "<group>"; };
 		0FE5D65D2F50679B00FD4AFC /* 绘图.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "绘图.h"; sourceTree = "<group>"; };
 		0FE5D6612F5067A100FD4AFC /* SDK.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SDK.h; sourceTree = "<group>"; };
 		0FE5D6A22F50890D00FD4AFC /* IOSurface.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOSurface.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.2.sdk/System/Library/Frameworks/IOSurface.framework; sourceTree = DEVELOPER_DIR; };
@@ -863,6 +865,7 @@
 		CC711CF82B5BF550007235A6 = {
 			isa = PBXGroup;
 			children = (
+				A1C0DE012F6000000000BEEF /* icons */,
 				0FE5D65B2F504E1000FD4AFC /* 字体 */,
 				26F938222E8A578500EC1B64 /* MBProgressHUD */,
 				26F938022E8A573100EC1B64 /* HID */,
@@ -1367,6 +1370,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1C0DE022F6000000000BEEF /* icons in Resources */,
 				0FE5D65C2F504E1000FD4AFC /* 阿里巴巴惠普体.ttf in Resources */,
 				CC711D8C2B5BFD50007235A6 /* InfoPlist.strings in Resources */,
 				CC2A77302B6AADB400796650 /* Settings.bundle in Resources */,
