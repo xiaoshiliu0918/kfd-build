@@ -120,7 +120,7 @@ static bool cfg_status = false;            // 左下角状态浮层开关（默�
 // 小地图世界换算：坐标为毫米，地图全幅跨度（毫米）。实测我方/敌方泉水在 ±55400 mm，
 // 泉水在原生小图上距边约 12%，故全幅 ≈ 150000（= 王者 12000 单位 × 12.5mm）。
 // 不写死，改为可运行时调：读 Documents/tune.txt 的 mapSpan=xxx，改完 2 秒内生效，不用重编。
-static float cfg_mapSpan = 120000.0f;   // 世界直径(毫米)；峡谷约 120m，泉水 ±55m 落在角落
+static float cfg_mapSpan = 150000.0f;   // 世界直径(毫米)；实测泉水 ±55400，小图距边 ~12% → 全幅 ≈150000
 static float cfg_monster_scale = 1.0f;  // 野怪坐标单位校正（tune.txt: monster_scale=，默认 1.0）
 static int   野怪日志配额 = 0;            // 每 5 秒最多打 6 条野怪原始坐标，供定位单位问题
 static bool  调参定地图 = false;   // tune.txt 里给了 mapX/mapY/mapSize → 关掉自适配，别覆盖手工值

@@ -45,6 +45,30 @@ jobs:
           path: packages/*.tipa
           if-no-files-found: error
 
+      # 本地网络到 GitHub Releases 常被墙 → 借 CI 的境外网络下载 frida-server 一并发布
+      - name: Fetch frida-server
+        run: |
+          set -uo pipefail
+          V=17.28.1
+          mkdir -p /tmp/pub
+          ok=0
+          for n in frida-server-$V-ios-arm64e.xz frida-server-$V-ios-arm64e.tar.xz frida-server-$V-ios-arm64e; do
+            if curl -fL --retry 3 --connect-timeout 20 -o /tmp/fs.dl \
+              "https://github.com/frida/frida/releases/download/$V/$n"; then
+              echo "got $n"; ok=1; break
+            fi
+          done
+          if [ "$ok" = "1" ]; then
+            cd /tmp
+            if file fs.dl | grep -qi 'XZ compressed'; then xz -dc fs.dl > frida-server; else cp fs.dl frida-server; fi
+            chmod +x frida-server
+            file frida-server
+            ls -l frida-server
+            cp frida-server /tmp/pub/
+          else
+            echo "::warning::frida-server 下载失败，跳过"
+          fi
+
       # 额外把包推到 artifacts 分支：本机没有 GitHub token，下载不了 artifact，
       # 但 git fetch 可以。这样每次构建完本地直接 git fetch origin artifacts 就能拿到 tipa。
       - name: Publish tipa to artifacts branch
@@ -60,5 +84,6 @@ jobs:
           git rm -rf . > /dev/null 2>&1 || true
           cp /tmp/pub/*.tipa .
           git add -f *.tipa
+          if [ -f /tmp/pub/frida-server ]; then cp /tmp/pub/frida-server .; git add -f frida-server; fi
           git commit -m "tipa ${GITHUB_SHA::7} run ${GITHUB_RUN_NUMBER}"
           git push -f origin HEAD:artifacts
