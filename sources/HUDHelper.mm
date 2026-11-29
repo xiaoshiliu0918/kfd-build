@@ -101,9 +101,49 @@ BOOL IsHUDEnabled(void)
 // SetHUDEnabled 三级 spawn 策略序列（还原自 SetHUDEnabled::策略序列）
 static const unsigned 策略序列[3] = { 1, 0, 2 };
 
+// ===== 主开关 → 两份配置落盘 =====
+// 悬浮球每 0.8s 读 /var/mobile/Library/Preferences/com.map.settings.plist 的 draw，
+// 绘制层读 $HOME/Documents/settings.plist。以前主开关只负责拉起/杀掉 HUD 进程、
+// 一个字节都不写配置，于是球进程起来后 0.8s 读到 draw=0 就把自己藏了
+// （表现就是「悬浮球闪一下就消失」）。这里让以 root persona 拉起的自己
+// （-setdraw1 / -setdraw0）去写这两份沙盒外文件。
+static void HUD写绘制开关(BOOL on)
+{
+    static char *自身路径 = NULL;
+    if (!自身路径) {
+        uint32_t 长度 = 0;
+        _NSGetExecutablePath(NULL, &长度);
+        自身路径 = (char *)calloc(1, 长度);
+        _NSGetExecutablePath(自身路径, &长度);
+    }
+    if (!自身路径 || access(自身路径, X_OK) != 0) {
+        KernelLogLine("SetHUD: ✗ 拿不到可执行路径，draw 未落盘");
+        return;
+    }
+
+    const char *参数 = on ? "-setdraw1" : "-setdraw0";
+    for (int i = 0; i < 3; ++i) {
+        pid_t 子 = 0;
+        if (HUD执行Spawn(自身路径, 参数, 策略序列[i], &子) == 0) {
+            int 状态 = 0;
+            if (子 > 0) waitpid(子, &状态, 0);
+            char 行[240];
+            snprintf(行, sizeof(行), "SetHUD: draw=%d 已落盘（策略%u 子进程退出码%d）",
+                     on ? 1 : 0, 策略序列[i], WEXITSTATUS(状态));
+            KernelLogLine(行);
+            return;
+        }
+    }
+    KernelLogLine("SetHUD: ✗ draw 落盘失败（三级 spawn 全挂）");
+}
+
 void SetHUDEnabled(BOOL isEnabled)
 {
     notify_post(NOTIFY_DISMISSAL_HUD);
+
+    // 关键顺序：先把开关状态写进配置，再决定拉/杀 HUD 进程。
+    // 反过来的话球进程起来时读到的还是上一轮的 draw，会自己藏掉。
+    HUD写绘制开关(isEnabled);
 
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);

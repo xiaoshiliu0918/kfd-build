@@ -10,6 +10,11 @@
 #import <notify.h>
 #import <objc/runtime.h>
 #import <sys/utsname.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+// 主程序日志通道（HUDHelper.mm 里定义，这里只是本文件用到的声明）
+extern "C" void KernelLogLine(const char *line);
 
 #if !NO_TROLL
 #import "AXEventRepresentation.h"
@@ -315,6 +320,54 @@ int main(int argc, char *argv[]) {
       return UIApplicationMain(argc, argv, @"MainApplication", @"MainApplicationDelegate");
     }
     
+    // ===== S45 修复：把主开关的 draw 写进悬浮球/绘制层真正读的那两份配置 =====
+    // 以 root persona 拉起，所以能写沙盒外的 /var/mobile/...；
+    // 写完把属主交回 mobile(501)，保证 HUD 进程和悬浮球面板之后还能继续改。
+    if (strcmp(argv[1], "-setdraw1") == 0 || strcmp(argv[1], "-setdraw0") == 0) {
+      BOOL on = (argv[1][8] == '1');
+
+      NSMutableArray<NSString *> *路径们 = [NSMutableArray array];
+      [路径们 addObject:@"/var/mobile/Library/Preferences/com.map.settings.plist"];  // 悬浮球读这份
+      [路径们 addObject:@"/var/mobile/Documents/settings.plist"];                   // 绘制层读这份
+      const char *家目录 = getenv("HOME");
+      if (家目录 && 家目录[0]) {
+        NSString *拾 = [NSString stringWithFormat:@"%s/Documents/settings.plist", 家目录];
+        if (![路径们 containsObject:拾]) [路径们 addObject:拾];
+      }
+
+      for (NSString *路径 in 路径们) {
+        NSMutableDictionary *配置 = [NSMutableDictionary dictionaryWithContentsOfFile:路径];
+        if (!配置) {
+          // 文件不存在时不能只写 draw：绘制层读到别的键全是 false 就空白。
+          // 这里铺一份和 DrawView::写默认配置 一致的完整默认值。
+          配置 = [NSMutableDictionary dictionaryWithDictionary:@{
+            @"line": @YES, @"box": @YES, @"health": @YES,
+            @"map": @YES, @"skill": @YES, @"monster": @YES,
+            @"avatar": @NO, @"livemode": @NO, @"status": @NO,
+            @"team": @0, @"fov": @1.2, @"scan_max": @96,
+          }];
+        }
+        配置[@"draw"] = @(on);
+
+        NSString *目录 = [路径 stringByDeletingLastPathComponent];
+        [[NSFileManager defaultManager] createDirectoryAtPath:目录
+                                   withIntermediateDirectories:YES
+                                                    attributes:nil
+                                                         error:nil];
+        BOOL 成功 = [配置 writeToFile:路径 atomically:YES];
+        if (成功) {
+          const char *裸路径 = [路径 fileSystemRepresentation];
+          chmod(裸路径, 0644);
+          chown(裸路径, 501, 501);
+        }
+        char 行[420];
+        snprintf(行, sizeof(行), "SetDraw: draw=%d → %s (%s)",
+                 on ? 1 : 0, [路径 UTF8String], 成功 ? "成功" : "失败");
+        KernelLogLine(行);
+      }
+      return EXIT_SUCCESS;
+    }
+
     if (strcmp(argv[1], "-hud") == 0) {
         
         
