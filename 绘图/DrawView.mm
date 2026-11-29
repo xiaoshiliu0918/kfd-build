@@ -581,17 +581,37 @@ static void 读配置() {
 // 运行时调参：Documents/tune.txt，每行 key=value，每 2 秒重读一次。
 // 支持 mapSpan（小地图世界全幅，毫米）、flip（0自动/1不翻转/-1翻转）。
 // 目的：小地图比例可以在电脑端改文件直接生效，不用重编重装。
+static void 解析调参流(FILE* f);
+
 static void 读调参() {
     static double 上次 = 0;
     double now = CACurrentMediaTime();
     if (now - 上次 < 2.0) return;
     上次 = now;
+
+    // 依次尝试多个候选路径：HUD 进程被 root persona 拉起时 HOME 可能是 /var/root，
+    // 用户用 Filza 往 /var/mobile/Documents 放 tune.txt 也要能读到。
+    char 候选[3][512];
+    int 数 = 0;
     const char* 家 = getenv("HOME");
-    if (!家) return;
-    char p[512];
-    snprintf(p, sizeof(p), "%s/Documents/tune.txt", 家);
-    FILE* f = fopen(p, "r");
-    if (!f) return;
+    if (家 && 家[0]) {
+        snprintf(候选[数], sizeof(候选[0]), "%s/Documents/tune.txt", 家);
+        数++;
+    }
+    snprintf(候选[数], sizeof(候选[0]), "/var/mobile/Documents/tune.txt");
+    数++;
+    snprintf(候选[数], sizeof(候选[0]), "/var/root/Documents/tune.txt");
+    数++;
+
+    for (int i = 0; i < 数; ++i) {
+        FILE* f = fopen(候选[i], "r");
+        if (!f) continue;
+        解析调参流(f);
+        fclose(f);
+    }
+}
+
+static void 解析调参流(FILE* f) {
     char 行[256];
     while (fgets(行, sizeof(行), f)) {
         char* eq = strchr(行, '=');
@@ -621,7 +641,6 @@ static void 读调参() {
             小图翻转已锁 = false;
         }
     }
-    fclose(f);
 }
 
 // ==================== 运行时可替换偏移表 ====================
@@ -2877,13 +2896,16 @@ void Draw::StartBooks() {
     if (调参定地图) 地图已手调 = true;
     if (!地图已手调) {
         float 基准 = 短边 / 缩放;
-        // 实测标定（2796×1290 @3x 截图逐像素量原生小地图面板边界）：
-        //   原生小地图 = 屏幕 (172,60) 起，边长 344 px；缩放前 = (57.3,20.0) 点，边长 114.7 点
-        //   基准 = 短边/缩放 = 1290/3 = 430 点
-        //   旧值 0.32721 → 边长 422 px，比如 344 大了 23%，还整体向左上偏 60/54 px，用户看到的就是"框比地图大一圈"
-        cfg_mapX = 基准 * 0.133180f;
-        cfg_mapY = 基准 * 0.046280f;
-        cfg_mapSize = 基准 * 0.266420f;
+        // 实测标定（2774×1280 截图逐像素 + 放大目视，14 Pro Max 横屏 2796×1290 @3x）：
+        //   原生小地图面板 = 左上角 (159, 0) px 起，边长 391 px
+        //   → 换算成点：(53.0, 0.0)，边长 130.3 点（基准 = 短边/缩放 = 1290/3 = 430 点）
+        //   旧值 (0.13318 / 0.04628 / 0.26642) = (57.3, 19.9, 114.6) 点
+        //   → 框比原生小 50 px 且整体下偏 60 px，表现为"小地图和原始游戏对不上"
+        // 修正后比例：53.0/430 = 0.12326，0/430 = 0，130.3/430 = 0.30233
+        // 不同机型如仍有偏差，可在 Documents/tune.txt 里写 mapX=/mapY=/mapSize= 微调（2 秒内生效，不用重编）
+        cfg_mapX = 基准 * 0.123260f;
+        cfg_mapY = 基准 * 0.000000f;
+        cfg_mapSize = 基准 * 0.302330f;
         回写地图配置(cfg_mapX, cfg_mapY, cfg_mapSize);
     }
 
